@@ -3,6 +3,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { ModulePicker, type ModuleId } from "./shell/ModulePicker";
 import { VaultModule } from "./modules/vault";
 import { CfdModule } from "./modules/cfd";
+import { PmModule } from "./modules/pm";
 import LogsApp from "./App";
 import { useUpdater } from "./lib/use-updater";
 import { UpdateModal } from "./components/UpdateModal";
@@ -178,6 +179,11 @@ function HeliosShell() {
         {visited.has("cfd") && (
           <div className={"absolute inset-0 " + (active === "cfd" ? "" : "hidden")}>
             <CfdModule />
+          </div>
+        )}
+        {visited.has("pm") && (
+          <div className={"absolute inset-0 " + (active === "pm" ? "" : "hidden")}>
+            <PmModule />
           </div>
         )}
       </main>

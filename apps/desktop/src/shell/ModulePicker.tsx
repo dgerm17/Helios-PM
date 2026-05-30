@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent }
 import { UpdatesPill } from "../components/UpdatesPill";
 import type { UpdaterState } from "../lib/use-updater";
 
-export type ModuleId = "logs" | "vault" | "cfd";
+export type ModuleId = "logs" | "vault" | "cfd" | "pm";
 
 // macOS uses `titleBarStyle: "Overlay"` + inset traffic-lights at (14, 14),
 // so the brand header needs ~48 px of top padding to clear them. Windows
@@ -108,6 +108,12 @@ export function ModulePicker(props: Props) {
           badge="NEW"
           active={active === "cfd"}
           onClick={() => onSelect("cfd")}
+        />
+        <NavButton
+          label="PM"
+          badge="NEW"
+          active={active === "pm"}
+          onClick={() => onSelect("pm")}
         />
       </div>
 

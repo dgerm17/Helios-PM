@@ -1,0 +1,80 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html, body {
+    background-color: #0E0E10;
+    color: #D8DCE2;
+    font-family: Inter, system-ui, sans-serif;
+    font-weight: 400;
+    /* Tells the browser to use dark UI chrome for native form controls
+       (date picker icon, calendar popup, scrollbars). Without this the
+       date-input icon renders nearly invisible on the dark background. */
+    color-scheme: dark;
+  }
+
+  /* Native date / time inputs — make the calendar icon visible on dark bg
+     and align typography with the rest of the dark UI. */
+  input[type="date"],
+  input[type="time"],
+  input[type="datetime-local"],
+  input[type="month"],
+  input[type="week"] {
+    color-scheme: dark;
+  }
+  input[type="date"]::-webkit-calendar-picker-indicator,
+  input[type="time"]::-webkit-calendar-picker-indicator,
+  input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+    filter: invert(0.65) brightness(1.1);
+    cursor: pointer;
+    opacity: 0.85;
+  }
+  input[type="date"]::-webkit-calendar-picker-indicator:hover {
+    opacity: 1;
+  }
+
+  /* Custom scrollbars — transparent track, lighter-grey thumb, matching
+     the rest of the dark theme. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #7B8088 transparent;
+  }
+  ::-webkit-scrollbar {
+    width: 12px;
+    height: 12px;
+    background: transparent;
+  }
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #7B8088;
+    border: 3px solid transparent;
+    background-clip: content-box;
+    border-radius: 8px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #9097A0;
+    background-clip: content-box;
+    border: 3px solid transparent;
+  }
+}
+
+/* React Flow on a dark theme — wipe its default light controls so our own
+   styling shows through cleanly. */
+.react-flow__controls-button {
+  background: #16171B !important;
+  border-bottom: 1px solid #2A2C32 !important;
+  color: #D8DCE2 !important;
+}
+.react-flow__controls-button:hover {
+  background: #1F2025 !important;
+}
+.react-flow__controls-button svg {
+  fill: currentColor;
+}
+.react-flow__minimap {
+  background-color: #16171B !important;
+}
