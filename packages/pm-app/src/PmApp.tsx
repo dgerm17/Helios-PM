@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { SupabaseClient } from "@helios/auth";
+import { PmBackendProvider } from "./lib/backend";
+import { PmOrgSync } from "./components/PmOrgSync";
 import { Sidebar } from "./components/Sidebar";
 import { TaskDetailSheet } from "./components/TaskDetailSheet";
 import { seedHydrateInput } from "./lib/data";
@@ -29,6 +32,12 @@ export interface PmAppProps {
   // in-memory navigation (the desktop tab).
   location?: PmLocation;
   onNavigate?: (loc: PmLocation) => void;
+  // Live backend, supplied by the host. The desktop tab passes the shared
+  // Supabase client (it mounts inside <AuthShell>) + the signed-in user id so
+  // PM can read the live Vault (pdm.*) tables; the web app omits both and PM
+  // runs disconnected on seed data.
+  supabaseClient?: SupabaseClient | null;
+  currentUserId?: string | null;
 }
 
 // Hydrate the in-memory seed store eagerly at module load — before any
@@ -100,7 +109,12 @@ function ActiveView({ location }: { location: PmLocation }) {
   }
 }
 
-export function PmApp({ location: controlledLocation, onNavigate }: PmAppProps) {
+export function PmApp({
+  location: controlledLocation,
+  onNavigate,
+  supabaseClient = null,
+  currentUserId = null,
+}: PmAppProps) {
   useReconcilePersisted();
 
   const [internal, setInternal] = useState<PmLocation>(
@@ -115,14 +129,17 @@ export function PmApp({ location: controlledLocation, onNavigate }: PmAppProps) 
   };
 
   return (
-    <PmNavProvider value={{ location, navigate }}>
-      <div className="flex h-full min-h-0 w-full bg-helios-base text-helios-text">
-        <Sidebar />
-        <div className="min-w-0 flex-1 overflow-auto">
-          <ActiveView location={location} />
+    <PmBackendProvider client={supabaseClient} currentUserId={currentUserId}>
+      <PmOrgSync />
+      <PmNavProvider value={{ location, navigate }}>
+        <div className="flex h-full min-h-0 w-full bg-helios-base text-helios-text">
+          <Sidebar />
+          <div className="min-w-0 flex-1 overflow-auto">
+            <ActiveView location={location} />
+          </div>
         </div>
-      </div>
-      <TaskDetailSheet />
-    </PmNavProvider>
+        <TaskDetailSheet />
+      </PmNavProvider>
+    </PmBackendProvider>
   );
 }

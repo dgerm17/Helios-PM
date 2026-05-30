@@ -14,6 +14,7 @@ import type {
   Vendor,
 } from "@helios/pm-ui";
 import type { BaselineOrg, ProjectData } from "./pmStore";
+import { embedSubteams } from "./subteamEmbed";
 
 // Placeholder data layer. Each getter is what the live Supabase query should
 // resolve to — keep the shapes in sync once the Vault rework lands.
@@ -62,52 +63,56 @@ export const subteams = {
 // subassembly hierarchy.
 export const subsystems = {
   // Aero Design
-  aedFrontWing: { id: sub(1), subteam_id: subteams.aeroDesign.id, parent_subsystem_id: null, name: "Front wing", code: "AED-FW", color: null },
-  aedRearWing:  { id: sub(2), subteam_id: subteams.aeroDesign.id, parent_subsystem_id: null, name: "Rear wing",  code: "AED-RW", color: null },
-  aedUndertray: { id: sub(3), subteam_id: subteams.aeroDesign.id, parent_subsystem_id: null, name: "Undertray",  code: "AED-UT", color: null },
+  aedFrontWing: { id: sub(1), subteam_ids: [subteams.aeroDesign.id], parent_subsystem_id: null, name: "Front wing", code: "AED-FW", color: null },
+  aedRearWing:  { id: sub(2), subteam_ids: [subteams.aeroDesign.id], parent_subsystem_id: null, name: "Rear wing",  code: "AED-RW", color: null },
+  aedUndertray: { id: sub(3), subteam_ids: [subteams.aeroDesign.id], parent_subsystem_id: null, name: "Undertray",  code: "AED-UT", color: null },
 
   // Aero Manufacturing
-  aemTooling:   { id: sub(4), subteam_id: subteams.aeroMfg.id, parent_subsystem_id: null, name: "Layup tooling",     code: "AEM-TL", color: null },
-  aemBagging:   { id: sub(5), subteam_id: subteams.aeroMfg.id, parent_subsystem_id: null, name: "Vacuum bagging",    code: "AEM-VB", color: null },
-  aemFinish:    { id: sub(6), subteam_id: subteams.aeroMfg.id, parent_subsystem_id: null, name: "Trim and finish",   code: "AEM-TF", color: null },
+  aemTooling:   { id: sub(4), subteam_ids: [subteams.aeroMfg.id], parent_subsystem_id: null, name: "Layup tooling",     code: "AEM-TL", color: null },
+  aemBagging:   { id: sub(5), subteam_ids: [subteams.aeroMfg.id], parent_subsystem_id: null, name: "Vacuum bagging",    code: "AEM-VB", color: null },
+  aemFinish:    { id: sub(6), subteam_ids: [subteams.aeroMfg.id], parent_subsystem_id: null, name: "Trim and finish",   code: "AEM-TF", color: null },
 
   // Brakes
-  brkFrontCal:  { id: sub(7), subteam_id: subteams.brakes.id, parent_subsystem_id: null, name: "Front calipers",  code: "BRK-FC", color: null },
-  brkRearCal:   { id: sub(8), subteam_id: subteams.brakes.id, parent_subsystem_id: null, name: "Rear calipers",   code: "BRK-RC", color: null },
-  brkMaster:    { id: sub(9), subteam_id: subteams.brakes.id, parent_subsystem_id: null, name: "Master cylinder", code: "BRK-MC", color: null },
+  brkFrontCal:  { id: sub(7), subteam_ids: [subteams.brakes.id], parent_subsystem_id: null, name: "Front calipers",  code: "BRK-FC", color: null },
+  brkRearCal:   { id: sub(8), subteam_ids: [subteams.brakes.id], parent_subsystem_id: null, name: "Rear calipers",   code: "BRK-RC", color: null },
+  brkMaster:    { id: sub(9), subteam_ids: [subteams.brakes.id], parent_subsystem_id: null, name: "Master cylinder", code: "BRK-MC", color: null },
 
   // Chassis
-  chaBulkhead:  { id: sub(10), subteam_id: subteams.chassis.id, parent_subsystem_id: null, name: "Front bulkhead", code: "CHA-FB", color: null },
-  chaMainHoop:  { id: sub(11), subteam_id: subteams.chassis.id, parent_subsystem_id: null, name: "Main hoop",      code: "CHA-MH", color: null },
-  chaMounts:    { id: sub(12), subteam_id: subteams.chassis.id, parent_subsystem_id: null, name: "Mounts",         code: "CHA-MT", color: null },
+  chaBulkhead:  { id: sub(10), subteam_ids: [subteams.chassis.id], parent_subsystem_id: null, name: "Front bulkhead", code: "CHA-FB", color: null },
+  chaMainHoop:  { id: sub(11), subteam_ids: [subteams.chassis.id], parent_subsystem_id: null, name: "Main hoop",      code: "CHA-MH", color: null },
+  chaMounts:    { id: sub(12), subteam_ids: [subteams.chassis.id], parent_subsystem_id: null, name: "Mounts",         code: "CHA-MT", color: null },
   // Subassembly under Front bulkhead
-  chaBulkheadBrackets: { id: sub(13), subteam_id: subteams.chassis.id, parent_subsystem_id: sub(10), name: "Bulkhead brackets", code: "CHA-FB-BR", color: null },
+  chaBulkheadBrackets: { id: sub(13), subteam_ids: [subteams.chassis.id], parent_subsystem_id: sub(10), name: "Bulkhead brackets", code: "CHA-FB-BR", color: null },
 
   // DAQ
-  daqTelemetry: { id: sub(14), subteam_id: subteams.daq.id, parent_subsystem_id: null, name: "Telemetry",       code: "DAQ-TM", color: null },
-  daqHarness:   { id: sub(15), subteam_id: subteams.daq.id, parent_subsystem_id: null, name: "Sensor harness",  code: "DAQ-SH", color: null },
-  daqLogging:   { id: sub(16), subteam_id: subteams.daq.id, parent_subsystem_id: null, name: "Logging",         code: "DAQ-LG", color: null },
+  daqTelemetry: { id: sub(14), subteam_ids: [subteams.daq.id], parent_subsystem_id: null, name: "Telemetry",       code: "DAQ-TM", color: null },
+  daqHarness:   { id: sub(15), subteam_ids: [subteams.daq.id], parent_subsystem_id: null, name: "Sensor harness",  code: "DAQ-SH", color: null },
+  daqLogging:   { id: sub(16), subteam_ids: [subteams.daq.id], parent_subsystem_id: null, name: "Logging",         code: "DAQ-LG", color: null },
 
   // Drivetrain
-  drvDiff:      { id: sub(17), subteam_id: subteams.drivetrain.id, parent_subsystem_id: null, name: "Differential", code: "DRV-DF", color: null },
-  drvDriveshafts:{id: sub(18), subteam_id: subteams.drivetrain.id, parent_subsystem_id: null, name: "Driveshafts",  code: "DRV-DS", color: null },
-  drvSprockets: { id: sub(19), subteam_id: subteams.drivetrain.id, parent_subsystem_id: null, name: "Sprockets",    code: "DRV-SP", color: null },
+  drvDiff:      { id: sub(17), subteam_ids: [subteams.drivetrain.id], parent_subsystem_id: null, name: "Differential", code: "DRV-DF", color: null },
+  drvDriveshafts:{id: sub(18), subteam_ids: [subteams.drivetrain.id], parent_subsystem_id: null, name: "Driveshafts",  code: "DRV-DS", color: null },
+  drvSprockets: { id: sub(19), subteam_ids: [subteams.drivetrain.id], parent_subsystem_id: null, name: "Sprockets",    code: "DRV-SP", color: null },
 
   // Driver Interface
-  driSteering:  { id: sub(20), subteam_id: subteams.driverIface.id, parent_subsystem_id: null, name: "Steering wheel", code: "DRI-SW", color: null },
-  driSeat:      { id: sub(21), subteam_id: subteams.driverIface.id, parent_subsystem_id: null, name: "Seat",           code: "DRI-ST", color: null },
-  driPedalBox:  { id: sub(22), subteam_id: subteams.driverIface.id, parent_subsystem_id: null, name: "Pedal box",      code: "DRI-PB", color: null },
+  driSteering:  { id: sub(20), subteam_ids: [subteams.driverIface.id], parent_subsystem_id: null, name: "Steering wheel", code: "DRI-SW", color: null },
+  driSeat:      { id: sub(21), subteam_ids: [subteams.driverIface.id], parent_subsystem_id: null, name: "Seat",           code: "DRI-ST", color: null },
+  driPedalBox:  { id: sub(22), subteam_ids: [subteams.driverIface.id], parent_subsystem_id: null, name: "Pedal box",      code: "DRI-PB", color: null },
 
   // Engine
-  engIntake:    { id: sub(23), subteam_id: subteams.engine.id, parent_subsystem_id: null, name: "Intake",  code: "ENG-IN", color: null },
-  engExhaust:   { id: sub(24), subteam_id: subteams.engine.id, parent_subsystem_id: null, name: "Exhaust", code: "ENG-EX", color: null },
-  engECU:       { id: sub(25), subteam_id: subteams.engine.id, parent_subsystem_id: null, name: "ECU",     code: "ENG-EC", color: null },
+  engIntake:    { id: sub(23), subteam_ids: [subteams.engine.id], parent_subsystem_id: null, name: "Intake",  code: "ENG-IN", color: null },
+  engExhaust:   { id: sub(24), subteam_ids: [subteams.engine.id], parent_subsystem_id: null, name: "Exhaust", code: "ENG-EX", color: null },
+  engECU:       { id: sub(25), subteam_ids: [subteams.engine.id], parent_subsystem_id: null, name: "ECU",     code: "ENG-EC", color: null },
 
   // Suspension
-  susFrontUp:   { id: sub(26), subteam_id: subteams.suspension.id, parent_subsystem_id: null, name: "Front upright", code: "SUS-FU", color: null },
-  susRearUp:    { id: sub(27), subteam_id: subteams.suspension.id, parent_subsystem_id: null, name: "Rear upright",  code: "SUS-RU", color: null },
-  susDampers:   { id: sub(28), subteam_id: subteams.suspension.id, parent_subsystem_id: null, name: "Dampers",       code: "SUS-DM", color: null },
-  susAArms:     { id: sub(29), subteam_id: subteams.suspension.id, parent_subsystem_id: null, name: "A-arms",        code: "SUS-AA", color: null },
+  susFrontUp:   { id: sub(26), subteam_ids: [subteams.suspension.id], parent_subsystem_id: null, name: "Front upright", code: "SUS-FU", color: null },
+  susRearUp:    { id: sub(27), subteam_ids: [subteams.suspension.id], parent_subsystem_id: null, name: "Rear upright",  code: "SUS-RU", color: null },
+  susDampers:   { id: sub(28), subteam_ids: [subteams.suspension.id], parent_subsystem_id: null, name: "Dampers",       code: "SUS-DM", color: null },
+  susAArms:     { id: sub(29), subteam_ids: [subteams.suspension.id], parent_subsystem_id: null, name: "A-arms",        code: "SUS-AA", color: null },
+
+  // Cross-team subsystem: the outboard corner assembly pulls components from
+  // Suspension, Drivetrain, Brakes, and DAQ. Demonstrates a multi-subteam subsystem.
+  outboards:    { id: sub(30), subteam_ids: [subteams.suspension.id, subteams.drivetrain.id, subteams.brakes.id, subteams.daq.id], parent_subsystem_id: null, name: "Outboards", code: "OUT", color: "#FFC627" },
 } as const satisfies Record<string, Subsystem>;
 
 // ---------------------------------------------------------------------------
@@ -135,6 +140,7 @@ export const CURRENT_USER_ID = users.lin.id;
 // ---------------------------------------------------------------------------
 
 type Subsystems = typeof subsystems;
+type Subteams = typeof subteams;
 type Users = typeof users;
 
 interface TaskSeed {
@@ -142,6 +148,10 @@ interface TaskSeed {
   title: string;
   type: TaskRow["type"];
   subsystem: keyof Subsystems;
+  // Explicit multi-subteam membership. When omitted, the task inherits its
+  // subsystem's PRIMARY subteam (preserves single-subteam behavior). First entry
+  // is the primary (drives the card's primary color).
+  subteams?: Array<keyof Subteams>;
   parent?: number;
   owner: keyof Users | null;
   status: TaskRow["status"];
@@ -150,16 +160,24 @@ interface TaskSeed {
   due: string | null;
   estimate: number | null;
   mrl: number | null;
+  // Vault file link by filename convention (optional). Mirrors the filenames in
+  // buildRecordsData so the Desk view resolves live Vault status off the task.
+  part_file?: string;
+  drawing_file?: string;
 }
 
 function buildTask(s: TaskSeed): TaskRow {
   const sub = subsystems[s.subsystem];
-  const subteam = Object.values(subteams).find((x) => x.id === sub.subteam_id)!;
+  const subteamIds = s.subteams
+    ? s.subteams.map((k) => subteams[k].id)
+    : [sub.subteam_ids[0]!];
+  const embedded = embedSubteams(subteamIds, Object.values(subteams));
   const owner = s.owner ? users[s.owner] : null;
   return {
     id: t(s.n),
     project_id: PROJECT_ID,
-    subteam_id: subteam.id,
+    subteam_id: embedded.subteam_id,
+    subteam_ids: subteamIds,
     subsystem_id: sub.id,
     parent_task_id: s.parent ? t(s.parent) : null,
     title: s.title,
@@ -173,7 +191,10 @@ function buildTask(s: TaskSeed): TaskRow {
     estimate_days: s.estimate,
     mrl: s.mrl,
     on_critical_path: false,
-    subteam,
+    part_file_name: s.part_file ?? null,
+    drawing_file_name: s.drawing_file ?? null,
+    subteam: embedded.subteam,
+    subteams: embedded.subteams,
     subsystem: sub,
     owner,
   };
@@ -184,21 +205,21 @@ const taskSeeds: TaskSeed[] = [
   { n: 1,  title: "Front bulkhead — final geometry",         type: "drawing",    subsystem: "chaBulkhead",       owner: "alex",  status: "designing",    priority: "high",     start: "2026-05-20", due: "2026-06-10", estimate: 14, mrl: 3 },
   { n: 2,  title: "Bulkhead FEA load case",                   type: "simulation", subsystem: "chaBulkhead",       parent: 1, owner: "alex",  status: "designing",    priority: "high",     start: "2026-05-22", due: "2026-06-05", estimate: 7,  mrl: 3 },
   { n: 3,  title: "Bulkhead bracket pattern review",          type: "analysis",   subsystem: "chaBulkheadBrackets", parent: 1, owner: "jo",   status: "backlog",      priority: "medium",   start: "2026-06-01", due: "2026-06-08", estimate: 3,  mrl: 2 },
-  { n: 4,  title: "Main hoop tube bending",                   type: "part",       subsystem: "chaMainHoop",       owner: "alex",  status: "backlog",      priority: "high",     start: "2026-06-10", due: "2026-06-24", estimate: 10, mrl: 4 },
+  { n: 4,  title: "Main hoop tube bending",                   type: "part",       subsystem: "chaMainHoop",       owner: "alex",  status: "backlog",      priority: "high",     start: "2026-06-10", due: "2026-06-24", estimate: 10, mrl: 4, part_file: "main-hoop.sldprt", drawing_file: "main-hoop-dwg.pdf" },
   { n: 5,  title: "Roll hoop weld inspection",                type: "test",       subsystem: "chaMainHoop",       owner: "alex",  status: "done",         priority: "high",     start: "2026-04-20", due: "2026-05-15", estimate: 3,  mrl: 8 },
-  { n: 6,  title: "Engine + diff mount bracket part",         type: "part",       subsystem: "chaMounts",         owner: "alex",  status: "designing",    priority: "high",     start: "2026-06-05", due: "2026-06-25", estimate: 12, mrl: 3 },
+  { n: 6,  title: "Engine + diff mount bracket part",         type: "part",       subsystem: "chaMounts",         owner: "alex",  status: "designing",    priority: "high",     start: "2026-06-05", due: "2026-06-25", estimate: 12, mrl: 3, part_file: "mount-bracket.sldprt", drawing_file: "mount-bracket-dwg.pdf" },
 
   // ── Suspension ─────────────────────────────────────────────────────────
-  { n: 7,  title: "Front upright machining drawing",          type: "drawing",    subsystem: "susFrontUp",        owner: "kai",   status: "needs_review", priority: "high",     start: "2026-05-15", due: "2026-06-01", estimate: 7,  mrl: 4 },
-  { n: 8,  title: "Front upright part",                       type: "part",       subsystem: "susFrontUp",        owner: "kai",   status: "backlog",      priority: "high",     start: "2026-06-01", due: "2026-06-25", estimate: 14, mrl: 3 },
-  { n: 9,  title: "A-arm tube cut + weld",                    type: "part",       subsystem: "susAArms",          owner: "kai",   status: "backlog",      priority: "medium",   start: "2026-06-01", due: "2026-06-20", estimate: 14, mrl: 3 },
+  { n: 7,  title: "Front upright machining drawing",          type: "drawing",    subsystem: "susFrontUp",        owner: "kai",   status: "needs_review", priority: "high",     start: "2026-05-15", due: "2026-06-01", estimate: 7,  mrl: 4, drawing_file: "front-upright-dwg.pdf" },
+  { n: 8,  title: "Front upright part",                       type: "part",       subsystem: "susFrontUp",        owner: "kai",   status: "backlog",      priority: "high",     start: "2026-06-01", due: "2026-06-25", estimate: 14, mrl: 3, part_file: "front-upright.sldprt", drawing_file: "front-upright-dwg.pdf" },
+  { n: 9,  title: "A-arm tube cut + weld",                    type: "part",       subsystem: "susAArms",          owner: "kai",   status: "backlog",      priority: "medium",   start: "2026-06-01", due: "2026-06-20", estimate: 14, mrl: 3, part_file: "a-arm-weldment.sldprt" },
   { n: 10, title: "Damper dyno characterization",             type: "test",       subsystem: "susDampers",        owner: "kai",   status: "testing",      priority: "medium",   start: "2026-05-25", due: "2026-06-15", estimate: 12, mrl: 6 },
   { n: 11, title: "Rear suspension geometry analysis",        type: "analysis",   subsystem: "susRearUp",         owner: "kai",   status: "designing",    priority: "medium",   start: "2026-05-30", due: "2026-06-18", estimate: 10, mrl: 2 },
 
   // ── Engine ────────────────────────────────────────────────────────────
   { n: 12, title: "Intake runner length sweep",               type: "simulation", subsystem: "engIntake",         owner: "sam",   status: "testing",      priority: "medium",   start: "2026-05-10", due: "2026-06-15", estimate: 21, mrl: 5 },
   { n: 13, title: "Intake plenum CAD",                        type: "drawing",    subsystem: "engIntake",         owner: "sam",   status: "designing",    priority: "high",     start: "2026-06-15", due: "2026-07-01", estimate: 10, mrl: 3 },
-  { n: 14, title: "Intake plenum part",                       type: "part",       subsystem: "engIntake",         owner: "sam",   status: "backlog",      priority: "high",     start: "2026-07-01", due: "2026-07-20", estimate: 12, mrl: 2 },
+  { n: 14, title: "Intake plenum part",                       type: "part",       subsystem: "engIntake",         owner: "sam",   status: "backlog",      priority: "high",     start: "2026-07-01", due: "2026-07-20", estimate: 12, mrl: 2, part_file: "intake-plenum.sldprt", drawing_file: "intake-plenum-dwg.pdf" },
   { n: 15, title: "Exhaust header fabrication",               type: "part",       subsystem: "engExhaust",        owner: "sam",   status: "designing",    priority: "high",     start: "2026-06-15", due: "2026-07-05", estimate: 14, mrl: 3 },
   { n: 16, title: "ECU calibration bench test",               type: "test",       subsystem: "engECU",            owner: "sam",   status: "backlog",      priority: "medium",   start: "2026-07-05", due: "2026-07-20", estimate: 10, mrl: 4 },
 
@@ -209,19 +230,19 @@ const taskSeeds: TaskSeed[] = [
   { n: 20, title: "Rear wing structural FEA",                 type: "simulation", subsystem: "aedRearWing",       owner: "jo",    status: "designing",    priority: "medium",   start: "2026-06-10", due: "2026-06-30", estimate: 14, mrl: 3 },
 
   // ── Aero Manufacturing ───────────────────────────────────────────────
-  { n: 21, title: "Front wing female layup tool",             type: "part",       subsystem: "aemTooling",        owner: "yara",  status: "backlog",      priority: "high",     start: "2026-07-01", due: "2026-07-22", estimate: 14, mrl: 4 },
+  { n: 21, title: "Front wing female layup tool",             type: "part",       subsystem: "aemTooling",        owner: "yara",  status: "backlog",      priority: "high",     start: "2026-07-01", due: "2026-07-22", estimate: 14, mrl: 4, part_file: "fw-layup-tool.sldprt", drawing_file: "fw-layup-tool-dwg.pdf" },
   { n: 22, title: "Vacuum bagging process card",              type: "general",    subsystem: "aemBagging",        owner: "yara",  status: "designing",    priority: "medium",   start: "2026-06-15", due: "2026-07-01", estimate: 7,  mrl: 3 },
-  { n: 23, title: "Trim fixture for rear wing endplates",     type: "part",       subsystem: "aemFinish",         owner: "yara",  status: "backlog",      priority: "medium",   start: "2026-07-10", due: "2026-07-25", estimate: 8,  mrl: 3 },
+  { n: 23, title: "Trim fixture for rear wing endplates",     type: "part",       subsystem: "aemFinish",         owner: "yara",  status: "backlog",      priority: "medium",   start: "2026-07-10", due: "2026-07-25", estimate: 8,  mrl: 3, part_file: "trim-fixture.sldprt" },
 
   // ── Brakes ───────────────────────────────────────────────────────────
-  { n: 24, title: "Front caliper mount bracket part",         type: "part",       subsystem: "brkFrontCal",       owner: "maya",  status: "designing",    priority: "high",     start: "2026-06-08", due: "2026-06-22", estimate: 8,  mrl: 3 },
+  { n: 24, title: "Front caliper mount bracket part",         type: "part",       subsystem: "brkFrontCal",       owner: "maya",  status: "designing",    priority: "high",     start: "2026-06-08", due: "2026-06-22", estimate: 8,  mrl: 3, part_file: "caliper-mount.sldprt", drawing_file: "caliper-mount-dwg.pdf" },
   { n: 25, title: "Master cylinder selection analysis",       type: "analysis",   subsystem: "brkMaster",         owner: "maya",  status: "done",         priority: "high",     start: "2026-04-15", due: "2026-05-01", estimate: 6,  mrl: 8 },
   { n: 26, title: "Brake balance bench test",                 type: "test",       subsystem: "brkMaster",         owner: "maya",  status: "backlog",      priority: "medium",   start: "2026-07-15", due: "2026-07-25", estimate: 5,  mrl: 4 },
 
   // ── Drivetrain ───────────────────────────────────────────────────────
   { n: 27, title: "Differential housing CAD",                 type: "drawing",    subsystem: "drvDiff",           owner: "devon", status: "designing",    priority: "high",     start: "2026-05-25", due: "2026-06-15", estimate: 14, mrl: 3 },
   { n: 28, title: "Driveshaft length + spline analysis",      type: "analysis",   subsystem: "drvDriveshafts",    owner: "devon", status: "needs_review", priority: "high",     start: "2026-06-01", due: "2026-06-12", estimate: 6,  mrl: 4 },
-  { n: 29, title: "Sprocket carrier part",                    type: "part",       subsystem: "drvSprockets",      owner: "devon", status: "backlog",      priority: "medium",   start: "2026-06-20", due: "2026-07-05", estimate: 10, mrl: 3 },
+  { n: 29, title: "Sprocket carrier part",                    type: "part",       subsystem: "drvSprockets",      owner: "devon", status: "backlog",      priority: "medium",   start: "2026-06-20", due: "2026-07-05", estimate: 10, mrl: 3, part_file: "sprocket-carrier.sldprt", drawing_file: "sprocket-carrier-dwg.pdf" },
 
   // ── Driver Interface ─────────────────────────────────────────────────
   { n: 30, title: "Steering wheel button mapping",            type: "general",    subsystem: "driSteering",       owner: "river", status: "designing",    priority: "medium",   start: "2026-06-15", due: "2026-06-30", estimate: 6,  mrl: 3 },
@@ -242,6 +263,10 @@ const taskSeeds: TaskSeed[] = [
   { n: 38, title: "Rear powertrain dry-fit assembly",         type: "assembly",   subsystem: "engExhaust",        owner: "sam",   status: "backlog",      priority: "high",     start: "2026-07-22", due: "2026-08-05", estimate: 12, mrl: 3 },
   // Aero front-end assembly: undertray + front wing + bulkhead clearance
   { n: 39, title: "Aero front-end fit-up",                    type: "assembly",   subsystem: "aedFrontWing",      owner: "jo",    status: "backlog",      priority: "medium",   start: "2026-07-25", due: "2026-08-10", estimate: 10, mrl: 3 },
+
+  // ── Outboards (cross-team subsystem: Suspension + Drivetrain + Brakes + DAQ) ──
+  { n: 40, title: "Outboard corner integration",              type: "assembly",   subsystem: "outboards", subteams: ["suspension", "brakes", "drivetrain", "daq"], owner: "kai", status: "designing", priority: "high",   start: "2026-06-20", due: "2026-07-15", estimate: 12, mrl: 3 },
+  { n: 41, title: "Wheel-speed sensor bracket",               type: "part",       subsystem: "outboards", subteams: ["suspension", "daq"],                          owner: "lin", status: "backlog",   priority: "medium", start: "2026-06-25", due: "2026-07-10", estimate: 6,  mrl: 3, part_file: "ws-sensor-bracket.sldprt" },
 ];
 
 const tasksData: ReadonlyArray<TaskRow> = taskSeeds.map(buildTask);
@@ -305,6 +330,12 @@ const depPairs: Array<[number, number, number?]> = [
 
   // Driver Interface → DAQ
   [30, 35], // steering wheel button mapping → driver dash UI
+
+  // Outboards (cross-team) — corner integration pulls from sus/brk/drv/daq
+  [8, 40],  // front upright part → outboard corner integration
+  [24, 40], // front caliper mount → outboard corner integration
+  [29, 40], // sprocket carrier → outboard corner integration
+  [41, 40], // wheel-speed sensor bracket → outboard corner integration
 ];
 
 const dependenciesData = depPairs.map(([predN, succN, lag = 0]) => ({

@@ -18,13 +18,16 @@ import { z } from "zod";
 import { FloatingWindow } from "./ui/FloatingWindow";
 import { Select, type SelectOption } from "./ui/Select";
 import { TaskLookup } from "./TaskLookup";
+import { SubteamMultiSelect } from "./SubteamMultiSelect";
 import { usePmStore } from "../lib/pmStore";
+import { embedSubteams } from "../lib/subteamEmbed";
+import { cleanFileName, useVaultFiles } from "../lib/vault";
 
 const createTaskInput = z.object({
   title: z.string().trim().min(1, "Title is required").max(200),
   type: z.enum(["part", "drawing", "simulation", "assembly", "analysis", "test", "general"]),
   status: z.enum(["backlog", "designing", "manufacturing", "testing", "needs_review", "blocked", "done"]),
-  subteam_id: z.string().uuid("Pick a subteam"),
+  subteam_ids: z.array(z.string().uuid()).min(1, "Pick at least one subteam"),
   subsystem_id: z.string().uuid().nullable(),
   owner_id: z.string().uuid().nullable(),
   start_date: z.string().nullable(),
@@ -33,6 +36,8 @@ const createTaskInput = z.object({
   estimate_days: z.number().nonnegative().nullable(),
   mrl: z.number().int().min(1).max(9).nullable(),
   description: z.string().nullable(),
+  part_file_name: z.string().nullable(),
+  drawing_file_name: z.string().nullable(),
 });
 type CreateTaskInput = z.infer<typeof createTaskInput>;
 
@@ -128,7 +133,7 @@ export function CreateTaskDialog({
       title: "",
       type: "general",
       status: defaultStatus,
-      subteam_id: initialSubteamId,
+      subteam_ids: initialSubteamId ? [initialSubteamId] : [],
       subsystem_id: null,
       owner_id: null,
       start_date: defaultStartDate,
@@ -137,6 +142,8 @@ export function CreateTaskDialog({
       estimate_days: null,
       mrl: null,
       description: null,
+      part_file_name: null,
+      drawing_file_name: null,
     }),
     [initialSubteamId, defaultStartDate, defaultDueDate, defaultStatus],
   );
@@ -158,11 +165,21 @@ export function CreateTaskDialog({
   const [prereqIds, setPrereqIds] = useState<string[]>([]);
   const [dependentIds, setDependentIds] = useState<string[]>([]);
 
-  const watchedSubteamId = watch("subteam_id");
+  const watchedSubteamIds = watch("subteam_ids");
+  const watchedType = watch("type");
+  const showFileLink =
+    watchedType === "part" || watchedType === "assembly" || watchedType === "drawing";
+  const { names: vaultFileNames, enabled: vaultEnabled } = useVaultFiles();
 
+  // Subsystems available to a task = those that share at least one of the task's
+  // selected subteams (a cross-team subsystem like Outboards shows for any of its
+  // member subteams).
   const teamSubsystems = useMemo(
-    () => subsystems.filter((s) => s.subteam_id === watchedSubteamId),
-    [subsystems, watchedSubteamId],
+    () =>
+      subsystems.filter((s) =>
+        s.subteam_ids.some((id) => watchedSubteamIds.includes(id)),
+      ),
+    [subsystems, watchedSubteamIds],
   );
 
   useEffect(() => {
@@ -192,8 +209,8 @@ export function CreateTaskDialog({
   }, [allTasks]);
 
   const onSubmit = handleSubmit((input) => {
-    const subteam = subteams.find((s) => s.id === input.subteam_id);
-    if (!subteam) return;
+    if (input.subteam_ids.length === 0) return;
+    const embedded = embedSubteams(input.subteam_ids, subteams);
     const subsystem = input.subsystem_id
       ? subsystems.find((s) => s.id === input.subsystem_id) ?? null
       : null;
@@ -202,7 +219,8 @@ export function CreateTaskDialog({
     const task: TaskRow = {
       id: crypto.randomUUID(),
       project_id: projectId,
-      subteam_id: subteam.id,
+      subteam_id: embedded.subteam_id,
+      subteam_ids: input.subteam_ids,
       subsystem_id: subsystem?.id ?? null,
       parent_task_id: null,
       title: input.title.trim(),
@@ -216,7 +234,10 @@ export function CreateTaskDialog({
       estimate_days: input.estimate_days,
       mrl: input.mrl,
       on_critical_path: false,
-      subteam,
+      part_file_name: cleanFileName(input.part_file_name),
+      drawing_file_name: cleanFileName(input.drawing_file_name),
+      subteam: embedded.subteam,
+      subteams: embedded.subteams,
       subsystem,
       owner,
     };
@@ -338,21 +359,16 @@ export function CreateTaskDialog({
           </Field>
         </div>
 
-        <div className="grid grid-cols-2 gap-4">
-          <Field label="Subteam" error={errors.subteam_id?.message}>
+        <div className="flex flex-col gap-4">
+          <Field label="Subteams" error={errors.subteam_ids?.message}>
             <Controller
               control={control}
-              name="subteam_id"
+              name="subteam_ids"
               render={({ field }) => (
-                <Select
+                <SubteamMultiSelect
+                  subteams={subteams}
                   value={field.value}
                   onChange={field.onChange}
-                  ariaLabel="Subteam"
-                  options={subteams.map((s) => ({
-                    value: s.id,
-                    label: s.name,
-                    swatch: s.color ?? "#6B7280",
-                  }))}
                 />
               )}
             />
@@ -439,6 +455,50 @@ export function CreateTaskDialog({
             {...register("description", { setValueAs: (v) => (v === "" ? null : v) })}
           />
         </Field>
+
+        {/* Vault (PDM) file link — by filename convention. Shown for part /
+            assembly / drawing tasks; resolved live against pdm.files. */}
+        {showFileLink ? (
+          <div className="flex flex-col gap-3 rounded border border-helios-line/60 bg-helios-base/30 px-3 py-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium uppercase tracking-wide text-helios-dim">
+                Vault files
+              </span>
+              <span className="text-[10px] text-helios-dim">
+                {vaultEnabled
+                  ? "Linked to PDM by filename"
+                  : "Offline — name saved, resolved when connected"}
+              </span>
+            </div>
+            <datalist id="vault-file-options">
+              {vaultFileNames.map((n) => (
+                <option key={n} value={n} />
+              ))}
+            </datalist>
+            {watchedType !== "drawing" ? (
+              <Field label="Part file" htmlFor="task-part-file">
+                <input
+                  id="task-part-file"
+                  type="text"
+                  list="vault-file-options"
+                  placeholder="e.g. front-upright.sldprt"
+                  className={inputClass}
+                  {...register("part_file_name", { setValueAs: (v) => (v === "" ? null : v) })}
+                />
+              </Field>
+            ) : null}
+            <Field label="Drawing (pdf)" htmlFor="task-drawing-file">
+              <input
+                id="task-drawing-file"
+                type="text"
+                list="vault-file-options"
+                placeholder="e.g. front-upright-dwg.pdf"
+                className={inputClass}
+                {...register("drawing_file_name", { setValueAs: (v) => (v === "" ? null : v) })}
+              />
+            </Field>
+          </div>
+        ) : null}
 
         {/* Dependencies */}
         <DependencyPicker

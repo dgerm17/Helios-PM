@@ -50,6 +50,11 @@ Running log of issues found in the running UI and the fixes applied. One file pe
 | 42 | Admin panel — `owner` role tier + in-app Users screen for granting/revoking roles (hybrid: owner grants admin, admins grant editor/viewer), enforced by SECURITY DEFINER RPCs | [42-admin-panel.md](42-admin-panel.md) |
 | 43 | Password management + Resend email — change-password (logged in), forgot-password via 6-digit email OTP (no magic-link redirect), custom SMTP on a verified domain, branded recovery template | [43-password-and-email.md](43-password-and-email.md) |
 | 44 | Mandatory profile + managed subteams — display name + subteam required at sign-up, `pdm.subteams` table (seeded, admin-managed), Name/Subteam in the admin panel, subteam·role on the sidebar pill | [44-subteams-and-profile.md](44-subteams-and-profile.md) |
+| 45 | v3.7.1 — Vault + Logs audit sweep (correctness + UX hardening) | [45-vault-logs-audit-sweep.md](45-vault-logs-audit-sweep.md) |
+| 46 | v3.7.2 — second-pass audit fixes + auto-download "no sync folder" status fix | [46-audit-pass2-and-autodownload.md](46-audit-pass2-and-autodownload.md) |
+| 47 | v3.8.0 — Project Management module: native PM tab + shared `@helios/pm-app`/`@helios/pm-ui`, seed store, eager-hydration fix | [47-pm-module.md](47-pm-module.md) |
+| 48 | v3.8.0 — PM ↔ Vault integration: task↔file links (filename convention) with live presence/version/lock, shared subteams + users, data-source badge, migrations | [48-pm-vault-integration.md](48-pm-vault-integration.md) |
+| 49 | v3.8.0 — PM subsystem CRUD, multi-subteam subsystems & tasks (e.g. Outboards), dependency-graph revamp (shared filter bar, ribbon + status + subsystem cards, Dependency sort) | [49-pm-subsystems-graph-multisubteam.md](49-pm-subsystems-graph-multisubteam.md) |
 
 > **Wiki:** see [`docs/wiki/`](../docs/wiki/) for the consolidated user + developer guide.
 

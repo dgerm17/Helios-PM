@@ -137,7 +137,10 @@ export type Subteam = z.infer<typeof subteam>;
 
 export const subsystem = z.object({
   id: z.string().uuid(),
-  subteam_id: z.string().uuid(),
+  // A subsystem can span multiple subteams (e.g. "Outboards" = Suspension +
+  // Drivetrain + Brakes + DAQ). Always 1+; a single-element array is the common
+  // single-subteam case.
+  subteam_ids: z.array(z.string().uuid()).min(1),
   parent_subsystem_id: z.string().uuid().nullable(),
   name: z.string(),
   code: z.string(),
@@ -160,7 +163,11 @@ export type User = z.infer<typeof user>;
 export const task = z.object({
   id: z.string().uuid(),
   project_id: z.string().uuid(),
+  // A task can belong to multiple subteams (cross-team components). `subteam_id`
+  // is the PRIMARY (= subteam_ids[0]) kept for single-color contexts and
+  // back-compat; `subteam_ids` (1+) is the source of truth for membership.
   subteam_id: z.string().uuid(),
+  subteam_ids: z.array(z.string().uuid()).min(1),
   subsystem_id: z.string().uuid().nullable(),
   parent_task_id: z.string().uuid().nullable(),
   title: z.string(),
@@ -174,11 +181,19 @@ export const task = z.object({
   estimate_days: z.number().nullable(),
   mrl: z.number().int().min(1).max(9).nullable(),
   on_critical_path: z.boolean(),
+  // Vault (PDM) file link by filename convention. These hold the linked Vault
+  // filenames; the file's live presence / version / lock are resolved at read
+  // time against pdm.files (see packages/pm-app/src/lib/vault), never stored.
+  // Typically set on part/assembly tasks (the CAD part) and drawing tasks (the
+  // released PDF), but allowed on any type.
+  part_file_name: z.string().nullable(),
+  drawing_file_name: z.string().nullable(),
 });
 export type Task = z.infer<typeof task>;
 
 export const taskRow = task.extend({
-  subteam: subteam,
+  subteam: subteam, // primary embedded (= the subteam matching subteam_id)
+  subteams: z.array(subteam), // all member subteams embedded (mirrors subteam_ids)
   subsystem: subsystem.nullable(),
   owner: user.nullable(),
 });

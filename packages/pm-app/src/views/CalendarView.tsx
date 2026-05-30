@@ -487,8 +487,8 @@ export function CalendarViewClient({
         }}
         onCreate={(task) => {
           const finalTask =
-            currentTeam && task.subteam_id !== currentTeam.id
-              ? { ...task, subteam_id: currentTeam.id, subteam: currentTeam, subsystem_id: null, subsystem: null }
+            currentTeam && !task.subteam_ids.includes(currentTeam.id)
+              ? { ...task, subteam_ids: [currentTeam.id, ...task.subteam_ids] }
               : task;
           addTask(finalTask);
         }}

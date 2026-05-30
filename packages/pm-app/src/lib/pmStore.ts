@@ -16,6 +16,7 @@ import type {
   Vendor,
 } from "@helios/pm-ui";
 import { create } from "zustand";
+import { embedSubteams } from "./subteamEmbed";
 
 // Per-project snapshot of the working arrays. The store keeps one of these
 // projected into its flat top-level fields (the active project) so every
@@ -222,6 +223,20 @@ interface PmState {
   updateSubteam: (id: string, patch: Partial<Subteam>) => void;
   deleteSubteam: (id: string) => void;
 
+  // Subsystem mutations
+  addSubsystem: (subsystem: Subsystem) => void;
+  updateSubsystem: (id: string, patch: Partial<Subsystem>) => void;
+  deleteSubsystem: (id: string) => void;
+
+  // Replace the shared org (subteams + users) with live Vault data, leaving
+  // tasks in place. Used by <PmOrgSync> when a live connection is present so
+  // the sidebar, pickers, and filters reflect the real backend org.
+  setLiveOrg: (org: {
+    subteams: Subteam[];
+    users: User[];
+    currentUserId?: string | null;
+  }) => void;
+
   // Task mutations
   addTask: (task: TaskRow) => void;
   updateTask: (id: string, patch: Partial<TaskRow>) => void;
@@ -273,7 +288,7 @@ function logActivity(
 }
 
 function subteamsForTask(task: TaskRow | undefined): string[] {
-  return task ? [task.subteam_id] : [];
+  return task ? [...task.subteam_ids] : [];
 }
 
 export const usePmStore = create<PmState>((set) => ({
@@ -431,6 +446,14 @@ export const usePmStore = create<PmState>((set) => ({
       return { projects, projectData };
     }),
 
+  setLiveOrg: ({ subteams, users, currentUserId }) =>
+    set((s) => ({
+      subteams,
+      users,
+      baselineOrg: { ...s.baselineOrg, subteams, users },
+      currentUserId: currentUserId ?? s.currentUserId,
+    })),
+
   addSubteam: (subteam) =>
     set((s) => ({
       subteams: [...s.subteams, subteam],
@@ -449,11 +472,15 @@ export const usePmStore = create<PmState>((set) => ({
       const current = s.subteams.find((x) => x.id === id);
       if (!current) return {};
       const next: Subteam = { ...current, ...patch };
+      const subteams = s.subteams.map((x) => (x.id === id ? next : x));
       return {
-        subteams: s.subteams.map((x) => (x.id === id ? next : x)),
-        // Tasks embed a copy of their subteam — re-embed the updated record.
+        subteams,
+        // Tasks embed copies of their member subteams — re-embed any task that
+        // includes this subteam (as primary or as an additional member).
         tasks: s.tasks.map((t) =>
-          t.subteam_id === id ? { ...t, subteam: next } : t,
+          t.subteam_ids.includes(id)
+            ? { ...t, ...embedSubteams(t.subteam_ids, subteams) }
+            : t,
         ),
         activity: logActivity(s, {
           action: "updated",
@@ -470,13 +497,46 @@ export const usePmStore = create<PmState>((set) => ({
     set((s) => {
       const removed = s.subteams.find((x) => x.id === id);
       if (!removed) return {};
-      const removedTaskIds = new Set(
-        s.tasks.filter((t) => t.subteam_id === id).map((t) => t.id),
-      );
+      const subteams = s.subteams.filter((x) => x.id !== id);
+
+      // Tasks: drop this subteam from membership. A task is removed only if it
+      // had no other subteam (single-subteam tasks behave exactly as before);
+      // multi-subteam tasks survive with the id stripped and re-embedded.
+      const removedTaskIds = new Set<string>();
+      const keptTasks: TaskRow[] = [];
+      for (const t of s.tasks) {
+        if (!t.subteam_ids.includes(id)) {
+          keptTasks.push(t);
+          continue;
+        }
+        const nextIds = t.subteam_ids.filter((x) => x !== id);
+        if (nextIds.length === 0) {
+          removedTaskIds.add(t.id);
+          continue;
+        }
+        keptTasks.push({ ...t, subteam_ids: nextIds, ...embedSubteams(nextIds, subteams) });
+      }
+
+      // Subsystems: drop the subteam; remove a subsystem only if it becomes
+      // unowned. Reparent children of any removed subsystem to its parent.
+      const subsystems = s.subsystems
+        .map((x) =>
+          x.subteam_ids.includes(id)
+            ? { ...x, subteam_ids: x.subteam_ids.filter((y) => y !== id) }
+            : x,
+        )
+        .filter((x) => x.subteam_ids.length > 0);
+      const keptSubsystemIds = new Set(subsystems.map((x) => x.id));
+
       return {
-        subteams: s.subteams.filter((x) => x.id !== id),
-        subsystems: s.subsystems.filter((x) => x.subteam_id !== id),
-        tasks: s.tasks.filter((t) => t.subteam_id !== id),
+        subteams,
+        subsystems,
+        // Tasks whose subsystem was fully removed lose the subsystem assignment.
+        tasks: keptTasks.map((t) =>
+          t.subsystem_id && !keptSubsystemIds.has(t.subsystem_id)
+            ? { ...t, subsystem_id: null, subsystem: null }
+            : t,
+        ),
         dependencies: s.dependencies.filter(
           (d) =>
             !removedTaskIds.has(d.predecessor_id) &&
@@ -496,18 +556,89 @@ export const usePmStore = create<PmState>((set) => ({
       };
     }),
 
-  addTask: (task) =>
+  addSubsystem: (subsystem) =>
     set((s) => ({
-      tasks: [task, ...s.tasks],
+      subsystems: [...s.subsystems, subsystem],
       activity: logActivity(s, {
         action: "created",
-        target_type: "task",
-        target_id: task.id,
-        target_name: task.title,
-        subteam_ids: subteamsForTask(task),
-        payload: { type: task.type },
+        target_type: "subsystem",
+        target_id: subsystem.id,
+        target_name: subsystem.name,
+        subteam_ids: subsystem.subteam_ids,
+        payload: { code: subsystem.code },
       }),
     })),
+
+  updateSubsystem: (id, patch) =>
+    set((s) => {
+      const current = s.subsystems.find((x) => x.id === id);
+      if (!current) return {};
+      const next: Subsystem = { ...current, ...patch };
+      return {
+        subsystems: s.subsystems.map((x) => (x.id === id ? next : x)),
+        // Tasks embed a copy of their subsystem — re-embed the updated record.
+        tasks: s.tasks.map((t) =>
+          t.subsystem_id === id ? { ...t, subsystem: next } : t,
+        ),
+        activity: logActivity(s, {
+          action: "updated",
+          target_type: "subsystem",
+          target_id: id,
+          target_name: next.name,
+          subteam_ids: next.subteam_ids,
+          payload: patch,
+        }),
+      };
+    }),
+
+  deleteSubsystem: (id) =>
+    set((s) => {
+      const removed = s.subsystems.find((x) => x.id === id);
+      if (!removed) return {};
+      return {
+        // Drop it; reparent any child subsystems to the removed node's parent
+        // so a subassembly delete doesn't orphan its children.
+        subsystems: s.subsystems
+          .filter((x) => x.id !== id)
+          .map((x) =>
+            x.parent_subsystem_id === id
+              ? { ...x, parent_subsystem_id: removed.parent_subsystem_id }
+              : x,
+          ),
+        // Tasks keep existing; they just lose the subsystem assignment.
+        tasks: s.tasks.map((t) =>
+          t.subsystem_id === id
+            ? { ...t, subsystem_id: null, subsystem: null }
+            : t,
+        ),
+        activity: logActivity(s, {
+          action: "deleted",
+          target_type: "subsystem",
+          target_id: id,
+          target_name: removed.name,
+          subteam_ids: removed.subteam_ids,
+          payload: null,
+        }),
+      };
+    }),
+
+  addTask: (task) =>
+    set((s) => {
+      // Normalize embedded subteam fields from subteam_ids so callers only need
+      // to set membership (primary + embedded copies are derived here).
+      const normalized: TaskRow = { ...task, ...embedSubteams(task.subteam_ids, s.subteams) };
+      return {
+        tasks: [normalized, ...s.tasks],
+        activity: logActivity(s, {
+          action: "created",
+          target_type: "task",
+          target_id: normalized.id,
+          target_name: normalized.title,
+          subteam_ids: subteamsForTask(normalized),
+          payload: { type: normalized.type },
+        }),
+      };
+    }),
 
   updateTask: (id, patch) =>
     set((s) => {
@@ -515,9 +646,18 @@ export const usePmStore = create<PmState>((set) => ({
       if (!current) return {};
       const next: TaskRow = { ...current, ...patch };
 
-      if (patch.subteam_id !== undefined) {
-        const st = s.subteams.find((x) => x.id === patch.subteam_id);
-        if (st) next.subteam = st;
+      // Re-embed subteam membership when it changes. Prefer the multi-subteam
+      // `subteam_ids`; fall back to a single `subteam_id` patch (legacy callers).
+      if (patch.subteam_ids !== undefined) {
+        const e = embedSubteams(patch.subteam_ids, s.subteams);
+        next.subteam_id = e.subteam_id;
+        next.subteam = e.subteam;
+        next.subteams = e.subteams;
+      } else if (patch.subteam_id !== undefined) {
+        const e = embedSubteams([patch.subteam_id], s.subteams);
+        next.subteam_id = e.subteam_id;
+        next.subteam = e.subteam;
+        next.subteams = e.subteams;
       }
       if (patch.subsystem_id !== undefined) {
         next.subsystem = s.subsystems.find((x) => x.id === patch.subsystem_id) ?? null;
@@ -832,12 +972,14 @@ export function scopeTasksToSubteam(
   dependencies: ReadonlyArray<TaskDependency>,
   subteamId: string,
 ): ScopedTask[] {
-  const ownedIds = new Set(tasks.filter((t) => t.subteam_id === subteamId).map((t) => t.id));
+  const ownedIds = new Set(
+    tasks.filter((t) => t.subteam_ids.includes(subteamId)).map((t) => t.id),
+  );
 
   const out = new Map<string, ScopedTask>();
   // Own tasks first
   for (const t of tasks) {
-    if (t.subteam_id === subteamId) {
+    if (t.subteam_ids.includes(subteamId)) {
       out.set(t.id, { task: t, relation: "owned", bridgeTaskIds: [] });
     }
   }

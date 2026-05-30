@@ -1,6 +1,6 @@
 "use client";
 
-import type { DrawingReview, FileRef, TaskRow } from "@helios/pm-ui";
+import type { DrawingReview, TaskRow } from "@helios/pm-ui";
 import { taskOutline } from "@helios/pm-ui";
 import {
   IconCircleCheck,
@@ -11,6 +11,12 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ViewHeader } from "../components/ViewHeader";
 import { selectBuildRecord, usePmStore } from "../lib/pmStore";
+import {
+  useVaultFiles,
+  resolveFileStatus,
+  type VaultFileIndex,
+  type VaultFileStatus,
+} from "../lib/vault";
 
 export function DeskViewClient() {
   const tasks = usePmStore((s) => s.tasks);
@@ -19,6 +25,9 @@ export function DeskViewClient() {
   const reviewDrawing = usePmStore((s) => s.reviewDrawing);
   const addComment = usePmStore((s) => s.addComment);
   const currentUserId = usePmStore((s) => s.currentUserId);
+
+  // Live Vault (PDM) file state, resolved against each task's linked filename.
+  const { index: vaultIndex, enabled: vaultEnabled, loading: vaultLoading } = useVaultFiles();
 
   // Subscribe to buildRecords so cards re-render when reviews change.
   void buildRecords;
@@ -51,6 +60,9 @@ export function DeskViewClient() {
               <DeskCard
                 key={task.id}
                 task={task}
+                vaultIndex={vaultIndex}
+                vaultEnabled={vaultEnabled}
+                vaultLoading={vaultLoading}
                 onOpen={() => selectTask(task.id)}
                 onPass={() => reviewDrawing(task.id, "pass")}
                 onFail={() => setFailTask(task)}
@@ -83,18 +95,28 @@ export function DeskViewClient() {
 
 function DeskCard({
   task,
+  vaultIndex,
+  vaultEnabled,
+  vaultLoading,
   onOpen,
   onPass,
   onFail,
 }: {
   task: TaskRow;
+  vaultIndex: VaultFileIndex;
+  vaultEnabled: boolean;
+  vaultLoading: boolean;
   onOpen: () => void;
   onPass: () => void;
   onFail: () => void;
 }) {
+  // Drawing review stays in the PM store; file presence/version comes live from
+  // the Vault, resolved by the task's linked filename (filename convention).
   const record = usePmStore((s) => selectBuildRecord(s, task.id));
   const outline = taskOutline(task);
   const review: DrawingReview = record?.drawing_review ?? "not_submitted";
+  const partStatus = resolveFileStatus(task.part_file_name, vaultIndex);
+  const drawingStatus = resolveFileStatus(task.drawing_file_name, vaultIndex);
 
   return (
     <article
@@ -119,10 +141,19 @@ function DeskCard({
       </div>
 
       <div className="mt-3 flex flex-col gap-1.5">
-        <ArtifactRow label="Part file" file={record?.part_file ?? null} />
+        <ArtifactRow
+          label="Part file"
+          name={task.part_file_name}
+          status={partStatus}
+          enabled={vaultEnabled}
+          loading={vaultLoading}
+        />
         <ArtifactRow
           label="Drawing (pdf)"
-          file={record?.drawing_file ?? null}
+          name={task.drawing_file_name}
+          status={drawingStatus}
+          enabled={vaultEnabled}
+          loading={vaultLoading}
           review={review}
         />
       </div>
@@ -159,14 +190,23 @@ function DeskCard({
 
 function ArtifactRow({
   label,
-  file,
+  name,
+  status,
+  enabled,
+  loading,
   review,
 }: {
   label: string;
-  file: FileRef | null;
+  /** The filename the task links to (filename convention), or null. */
+  name: string | null;
+  /** Live Vault status when the file is present, else null. */
+  status: VaultFileStatus | null;
+  enabled: boolean;
+  loading: boolean;
   review?: DrawingReview;
 }) {
-  const present = file?.present ?? false;
+  const linked = !!name && name.trim().length > 0;
+  const present = status !== null;
   return (
     <div className="flex items-center justify-between gap-2 text-xs">
       <span className="inline-flex min-w-0 items-center gap-1.5">
@@ -175,9 +215,22 @@ function ArtifactRow({
         ) : (
           <IconFileOff size={14} strokeWidth={1.5} className="shrink-0 text-helios-dim" />
         )}
-        <span className={present ? "truncate text-helios-text" : "text-helios-dim"}>
-          {present ? file?.name : `No ${label.toLowerCase()}`}
+        <span className={present ? "truncate text-helios-text" : "truncate text-helios-dim"}>
+          {linked ? name : `No ${label.toLowerCase()}`}
         </span>
+        {linked && present && status.version_num != null ? (
+          <span className="shrink-0 text-helios-dim">v{status.version_num}</span>
+        ) : null}
+        {linked && present && status.locked_by ? (
+          <span className="shrink-0 text-amber-300/80" title="File is locked in the Vault">
+            locked
+          </span>
+        ) : null}
+        {linked && !present ? (
+          <span className="shrink-0 text-helios-dim">
+            {!enabled ? "· offline" : loading ? "· checking…" : "· not in vault"}
+          </span>
+        ) : null}
       </span>
       {review !== undefined ? <ReviewBadge review={review} /> : null}
     </div>

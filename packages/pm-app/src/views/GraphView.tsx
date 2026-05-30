@@ -1,7 +1,7 @@
 "use client";
 
-import type { Subteam, TaskRow, TaskStatus, TaskType } from "@helios/pm-ui";
-import { TASK_TYPES, computeCriticalPath, taskOutline } from "@helios/pm-ui";
+import type { TaskRow, TaskStatus } from "@helios/pm-ui";
+import { computeCriticalPath, taskOutline } from "@helios/pm-ui";
 import {
   Background,
   Controls,
@@ -21,21 +21,32 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { IconEye, IconEyeOff, IconFilter, IconPlus, IconRefresh } from "@tabler/icons-react";
+import { IconPlus, IconRefresh } from "@tabler/icons-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CreateTaskDialog } from "../components/CreateTaskDialog";
 import { Select } from "../components/ui/Select";
 import { StatusLegend } from "../components/StatusLegend";
+import { TaskFilterBar } from "../components/TaskFilterBar";
 import { ViewHeader } from "../components/ViewHeader";
+import {
+  EMPTY_FILTERS,
+  applyHardFilters,
+  hasScopeFilters,
+  taskMatchesScopeFilters,
+  type TaskFilters,
+} from "../lib/filters";
+import { useScopeFilters, useFilterStore } from "../lib/filterStore";
+import { scopeKey } from "../lib/nav";
 import {
   scopeTasksToSubteam,
   usePmStore,
   type CrossTeamRelation,
 } from "../lib/pmStore";
 
-type GraphSort = "criticality" | "upcoming" | "subteam_asc" | "subteam_desc";
+type GraphSort = "dependency" | "criticality" | "upcoming" | "subteam_asc" | "subteam_desc";
 
 const SORT_LABEL: Record<GraphSort, string> = {
+  dependency: "Dependency",
   criticality: "Most critical",
   upcoming: "Upcoming deadline",
   subteam_asc: "Subteam A→Z",
@@ -50,6 +61,10 @@ function sortComparator(
   critical: Set<string>,
 ): (a: TaskRow, b: TaskRow) => number {
   switch (sort) {
+    case "dependency":
+      // Layout already orders columns by dependency depth; within a column keep
+      // a stable, readable order by title.
+      return (a, b) => a.title.localeCompare(b.title);
     case "criticality":
       return (a, b) => criticalityScore(b, critical) - criticalityScore(a, critical);
     case "upcoming":
@@ -76,8 +91,18 @@ const STATUS_DOT: Record<TaskStatus, string> = {
   done: "#34D399",
 };
 
+const STATUS_LABEL: Record<TaskStatus, string> = {
+  backlog: "Backlog",
+  designing: "Designing",
+  manufacturing: "Manufacturing",
+  testing: "Testing",
+  needs_review: "Needs review",
+  blocked: "Blocked",
+  done: "Done",
+};
+
 const NODE_WIDTH = 220;
-const NODE_HEIGHT = 80;
+const NODE_HEIGHT = 96;
 
 interface TaskNodeData extends Record<string, unknown> {
   task: TaskRow;
@@ -89,19 +114,6 @@ interface TaskNodeData extends Record<string, unknown> {
 }
 
 type TaskNodeType = Node<TaskNodeData, "task">;
-type FilterMode = "dim" | "hide";
-
-interface GraphFilters {
-  subteamIds: Set<string>;
-  types: Set<TaskType>;
-  mode: FilterMode;
-}
-
-const EMPTY_FILTERS: GraphFilters = {
-  subteamIds: new Set(),
-  types: new Set(),
-  mode: "dim",
-};
 
 const nodeTypes = { task: TaskNode };
 
@@ -121,10 +133,14 @@ function TaskNode({ data }: NodeProps<TaskNodeType>) {
       ? "border-asu-gold"
       : "";
 
+  // One ribbon segment per member subteam (cross-team tasks show stacked colors;
+  // single-subteam tasks show one solid slice).
+  const members = task.subteams.length > 0 ? task.subteams : [task.subteam];
+
   return (
     <div
       className={
-        "relative rounded border-2 bg-helios-panel px-3 py-2 transition-opacity " +
+        "relative overflow-hidden rounded border-2 bg-helios-panel py-2 pl-4 pr-3 transition-opacity " +
         (dimmed ? "opacity-15 " : isExternal ? "opacity-70 " : "opacity-100 ") +
         borderClass
       }
@@ -132,25 +148,38 @@ function TaskNode({ data }: NodeProps<TaskNodeType>) {
         width: NODE_WIDTH,
         minHeight: NODE_HEIGHT,
         borderColor: highlighted ? undefined : outline.borderColor,
-        borderLeftWidth: 6,
-        borderLeftColor: task.subteam.color ?? "#6B7280",
       }}
     >
-      <Handle type="target" position={Position.Left}  style={handleStyle} />
+      {/* Subteam-color ribbon */}
+      <div className="absolute inset-y-0 left-0 flex w-1.5 flex-col" aria-hidden>
+        {members.map((st, i) => (
+          <span
+            key={st.id + ":" + i}
+            className="flex-1"
+            style={{ backgroundColor: st.color ?? "#6B7280" }}
+            title={st.name}
+          />
+        ))}
+      </div>
+
+      <Handle type="target" position={Position.Left} style={handleStyle} />
       <Handle type="source" position={Position.Right} style={handleStyle} />
 
+      {/* Header: subteam code(s) + type */}
       <div className="flex items-center gap-1.5">
-        <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: STATUS_DOT[task.status] }} />
         <span
           className="truncate text-[10px] font-medium uppercase tracking-widest"
           style={{ color: task.subteam.color ?? "#9097A0" }}
         >
           {task.subteam.code}
+          {members.length > 1 ? ` +${members.length - 1}` : ""}
         </span>
         <span className="ml-auto rounded bg-helios-base px-1.5 text-[10px] font-medium uppercase tracking-widest text-helios-dim">
           {task.type}
         </span>
       </div>
+
+      {/* Title */}
       <p
         onClick={() => selectTask(task.id)}
         className={
@@ -161,8 +190,23 @@ function TaskNode({ data }: NodeProps<TaskNodeType>) {
       >
         {task.title}
       </p>
-      <div className="mt-1 flex items-center justify-between text-[10px] text-helios-dim">
-        <span>{task.owner?.name ?? "Unassigned"}</span>
+
+      {/* Status readout (+ subsystem) */}
+      <div className="mt-1 flex items-center gap-1.5 text-[10px]">
+        <span
+          aria-hidden
+          className="size-2 shrink-0 rounded-full"
+          style={{ backgroundColor: STATUS_DOT[task.status] }}
+        />
+        <span className="text-helios-text">{STATUS_LABEL[task.status]}</span>
+        {task.subsystem ? (
+          <span className="truncate text-helios-dim">· {task.subsystem.name}</span>
+        ) : null}
+      </div>
+
+      {/* Owner + due */}
+      <div className="mt-0.5 flex items-center justify-between text-[10px] text-helios-dim">
+        <span className="truncate">{task.owner?.name ?? "Unassigned"}</span>
         {task.due_date ? <span className="tabular-nums">{task.due_date}</span> : null}
       </div>
     </div>
@@ -270,9 +314,7 @@ function descendants(rootId: string, edges: ReadonlyArray<{ predecessor_id: stri
 }
 
 // Transitive reduction for display: drop any direct edge u→v when v is already
-// reachable from u through a longer path (u→…→v). The redundant "shortcut" trace
-// is hidden so only the intermediary prerequisites connect, while the dependency
-// data itself is untouched (v's detail sheet still lists u as a prerequisite).
+// reachable from u through a longer path (u→…→v).
 function transitiveReduction<E extends { predecessor_id: string; successor_id: string }>(
   edges: ReadonlyArray<E>,
 ): E[] {
@@ -283,8 +325,6 @@ function transitiveReduction<E extends { predecessor_id: string; successor_id: s
     succ.set(e.predecessor_id, arr);
   }
 
-  // Memoized descendant sets (DAG assumed; the empty set is cached before
-  // recursing so a stray cycle terminates instead of looping forever).
   const cache = new Map<string, Set<string>>();
   function desc(id: string): Set<string> {
     const hit = cache.get(id);
@@ -301,8 +341,6 @@ function transitiveReduction<E extends { predecessor_id: string; successor_id: s
   }
 
   return edges.filter((e) => {
-    // Redundant if another successor of the same predecessor also reaches the
-    // target (i.e. there is an alternate, longer path predecessor→…→target).
     for (const w of succ.get(e.predecessor_id) ?? []) {
       if (w !== e.successor_id && desc(w).has(e.successor_id)) return false;
     }
@@ -335,6 +373,31 @@ function GraphInner({ teamSlug }: { teamSlug: string | null }) {
 
   const currentTeam = teamSlug ? subteams.find((s) => s.slug === teamSlug) ?? null : null;
 
+  // Shared filters (Search / Status / Owner / Due + Subteam & Type chips +
+  // Dim/Hide), scoped like the other views. The graph keeps its own layout sort
+  // separately (local state); the TaskSort in the store is preserved untouched.
+  const scope = scopeKey(teamSlug);
+  const { filters, sort: tableSort } = useScopeFilters(scope);
+  const setScope = useFilterStore((s) => s.set);
+  const patchFilters = useCallback(
+    (patch: Partial<TaskFilters>) =>
+      setScope(scope, { filters: { ...filters, ...patch }, sort: tableSort }),
+    [setScope, scope, filters, tableSort],
+  );
+  const clearFilters = useCallback(
+    () => setScope(scope, { filters: EMPTY_FILTERS, sort: tableSort }),
+    [setScope, scope, tableSort],
+  );
+
+  const filtersActive =
+    filters.status.length > 0 ||
+    filters.subteamIds.length > 0 ||
+    filters.types.length > 0 ||
+    filters.ownerIds.length > 0 ||
+    filters.dueFrom !== null ||
+    filters.dueTo !== null ||
+    filters.search.length > 0;
+
   const scopedRows = useMemo(() => {
     if (!currentTeam) {
       return tasks.map((task) => ({
@@ -357,29 +420,32 @@ function GraphInner({ teamSlug }: { teamSlug: string | null }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [highlightCritical, setHighlightCritical] = useState(false);
   const [manualPositions, setManualPositions] = useState<Map<string, { x: number; y: number }>>(new Map());
-  const [filters, setFilters] = useState<GraphFilters>(EMPTY_FILTERS);
-  const [sort, setSort] = useState<GraphSort>("criticality");
+  const [sort, setSort] = useState<GraphSort>("dependency");
   const [dialogOpen, setDialogOpen] = useState(false);
 
-  // Apply filters: returns set of task IDs considered "in scope" by filters.
-  // Empty filter selection means "all in scope".
-  const filterInScope = useMemo(() => {
+  const anyScopeActive = hasScopeFilters(filters);
+
+  // Hard filters (status/owner/due/search) always remove a node; scope filters
+  // (subteam/type) dim-or-hide per the Dim/Hide toggle.
+  const hardFiltered = useMemo(
+    () => applyHardFilters(visibleTasks, filters),
+    [visibleTasks, filters],
+  );
+  const effectiveTasks = useMemo(() => {
+    if (filters.showMode === "hide" && anyScopeActive) {
+      return hardFiltered.filter((t) => taskMatchesScopeFilters(t, filters));
+    }
+    return hardFiltered;
+  }, [hardFiltered, filters, anyScopeActive]);
+
+  // Tasks matching the scope filters — used to decide which nodes to dim.
+  const scopeInScope = useMemo(() => {
     const set = new Set<string>();
-    for (const t of visibleTasks) {
-      const teamMatch = filters.subteamIds.size === 0 || filters.subteamIds.has(t.subteam_id);
-      const typeMatch = filters.types.size === 0 || filters.types.has(t.type);
-      if (teamMatch && typeMatch) set.add(t.id);
+    for (const t of effectiveTasks) {
+      if (taskMatchesScopeFilters(t, filters)) set.add(t.id);
     }
     return set;
-  }, [visibleTasks, filters]);
-
-  const anyFilterActive = filters.subteamIds.size > 0 || filters.types.size > 0;
-
-  // Effective task list (after hide-mode filtering)
-  const effectiveTasks = useMemo(() => {
-    if (!anyFilterActive || filters.mode !== "hide") return visibleTasks;
-    return visibleTasks.filter((t) => filterInScope.has(t.id));
-  }, [visibleTasks, anyFilterActive, filters.mode, filterInScope]);
+  }, [effectiveTasks, filters]);
 
   const effectiveIds = useMemo(() => new Set(effectiveTasks.map((t) => t.id)), [effectiveTasks]);
 
@@ -388,13 +454,8 @@ function GraphInner({ teamSlug }: { teamSlug: string | null }) {
     [deps, effectiveIds],
   );
 
-  // Edges to draw: the transitive reduction of the visible dependencies, so a
-  // direct prerequisite that is also reachable through intermediaries doesn't
-  // get a redundant shortcut trace. Layout and chain highlighting still use the
-  // full `effectiveDeps`, so the omitted prerequisite stays on the chain.
   const reducedDeps = useMemo(() => transitiveReduction(effectiveDeps), [effectiveDeps]);
 
-  // Critical path computed against full graph for correctness
   const critical = useMemo(() => computeCriticalPath(tasks, deps), [tasks, deps]);
 
   const autoPositions = useMemo(
@@ -432,12 +493,9 @@ function GraphInner({ teamSlug }: { teamSlug: string | null }) {
         const pos = manualPositions.get(t.id) ?? autoPositions.get(t.id) ?? { x: 0, y: 0 };
         const inChain = chain === null ? false : chain.has(t.id);
 
-        // A task is "dimmed" if:
-        //   (a) a chain is selected and this task isn't on it, OR
-        //   (b) filters are active in "dim" mode and this task is out of scope
         let dimmed = false;
         if (chain !== null && !inChain) dimmed = true;
-        if (anyFilterActive && filters.mode === "dim" && !filterInScope.has(t.id)) dimmed = true;
+        if (filters.showMode === "dim" && anyScopeActive && !scopeInScope.has(t.id)) dimmed = true;
 
         return {
           id: t.id,
@@ -455,7 +513,7 @@ function GraphInner({ teamSlug }: { teamSlug: string | null }) {
           selectable: true,
         };
       }),
-    [effectiveTasks, manualPositions, autoPositions, critical, chain, highlightCritical, relationByTaskId, anyFilterActive, filters.mode, filterInScope],
+    [effectiveTasks, manualPositions, autoPositions, critical, chain, highlightCritical, relationByTaskId, anyScopeActive, filters.showMode, scopeInScope],
   );
 
   const edges: Edge[] = useMemo(
@@ -467,10 +525,10 @@ function GraphInner({ teamSlug }: { teamSlug: string | null }) {
         const inChain = chain !== null && chain.has(d.predecessor_id) && chain.has(d.successor_id);
         const onCritical = critical.has(d.predecessor_id) && critical.has(d.successor_id);
 
-        let dimmedByChain = chain !== null && !inChain;
+        const dimmedByChain = chain !== null && !inChain;
         const dimmedByFilter =
-          anyFilterActive && filters.mode === "dim" &&
-          (!filterInScope.has(d.predecessor_id) || !filterInScope.has(d.successor_id));
+          filters.showMode === "dim" && anyScopeActive &&
+          (!scopeInScope.has(d.predecessor_id) || !scopeInScope.has(d.successor_id));
 
         const dimmed = dimmedByChain || dimmedByFilter;
 
@@ -496,12 +554,9 @@ function GraphInner({ teamSlug }: { teamSlug: string | null }) {
           animated: inChain,
         };
       }),
-    [reducedDeps, effectiveTasks, chain, critical, highlightCritical, anyFilterActive, filters.mode, filterInScope],
+    [reducedDeps, effectiveTasks, chain, critical, highlightCritical, anyScopeActive, filters.showMode, scopeInScope],
   );
 
-  // Clamp panning to the bounding box of all nodes (plus padding) so the user
-  // can't scroll past the topmost / bottommost / leftmost task, regardless of
-  // which filters are active.
   const translateExtent = useMemo<[[number, number], [number, number]]>(() => {
     if (nodes.length === 0) {
       return [
@@ -566,7 +621,7 @@ function GraphInner({ teamSlug }: { teamSlug: string | null }) {
   );
 
   return (
-    <>
+    <div className="flex h-full min-h-0 flex-col">
       <ViewHeader
         title={currentTeam ? `${currentTeam.name} · Graph` : "Dependency graph"}
         description={
@@ -624,7 +679,17 @@ function GraphInner({ teamSlug }: { teamSlug: string | null }) {
         }
       />
 
-      <div className="relative" style={{ height: "calc(100vh - 73px)" }}>
+      <TaskFilterBar
+        filters={filters}
+        subteams={subteams}
+        users={users}
+        active={filtersActive}
+        scopedToTeam={currentTeam !== null}
+        onPatch={patchFilters}
+        onClear={clearFilters}
+      />
+
+      <div className="relative min-h-0 flex-1">
         <ReactFlow
           nodes={nodes}
           edges={edges}
@@ -633,8 +698,6 @@ function GraphInner({ teamSlug }: { teamSlug: string | null }) {
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onNodeClick={(_e, n) => {
-            // Plain node click only highlights the dependency chain. Opening the
-            // detail sheet is reserved for clicking the task title (see TaskNode).
             setSelected(n.id);
           }}
           onPaneClick={() => setSelected(null)}
@@ -643,7 +706,6 @@ function GraphInner({ teamSlug }: { teamSlug: string | null }) {
           translateExtent={translateExtent}
           proOptions={{ hideAttribution: true }}
           deleteKeyCode={["Backspace", "Delete"]}
-          // Trackpad: two-finger drag = pan, pinch (ctrl+wheel) = zoom
           panOnScroll
           panOnScrollMode={PanOnScrollMode.Free}
           zoomOnScroll={false}
@@ -665,15 +727,6 @@ function GraphInner({ teamSlug }: { teamSlug: string | null }) {
             style={{ backgroundColor: "#16171B", border: "1px solid #2A2C32" }}
           />
 
-          <Panel position="top-left" className="!m-3">
-            <FilterPanel
-              filters={filters}
-              subteams={subteams}
-              onChange={setFilters}
-              onClear={() => setFilters(EMPTY_FILTERS)}
-            />
-          </Panel>
-
           <Panel position="top-right" className="!m-3">
             <Legend />
           </Panel>
@@ -685,8 +738,8 @@ function GraphInner({ teamSlug }: { teamSlug: string | null }) {
         onClose={() => setDialogOpen(false)}
         onCreate={(task) => {
           const teamPatched =
-            currentTeam && task.subteam_id !== currentTeam.id
-              ? { ...task, subteam_id: currentTeam.id, subteam: currentTeam, subsystem_id: null, subsystem: null }
+            currentTeam && !task.subteam_ids.includes(currentTeam.id)
+              ? { ...task, subteam_ids: [currentTeam.id, ...task.subteam_ids] }
               : task;
           addTask(teamPatched);
         }}
@@ -696,164 +749,6 @@ function GraphInner({ teamSlug }: { teamSlug: string | null }) {
         users={users}
         defaultSubteamId={currentTeam?.id ?? null}
       />
-    </>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Floating filter panel (inside the graph viewport)
-// ---------------------------------------------------------------------------
-
-function FilterPanel({
-  filters,
-  subteams,
-  onChange,
-  onClear,
-}: {
-  filters: GraphFilters;
-  subteams: ReadonlyArray<Subteam>;
-  onChange: (next: GraphFilters) => void;
-  onClear: () => void;
-}) {
-  const [collapsed, setCollapsed] = useState(false);
-  const anyActive = filters.subteamIds.size > 0 || filters.types.size > 0;
-
-  function toggleSubteam(id: string) {
-    const next = new Set(filters.subteamIds);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    onChange({ ...filters, subteamIds: next });
-  }
-
-  function toggleType(t: TaskType) {
-    const next = new Set(filters.types);
-    if (next.has(t)) next.delete(t);
-    else next.add(t);
-    onChange({ ...filters, types: next });
-  }
-
-  return (
-    <div className="w-64 rounded-md border border-helios-line bg-helios-panel/95 shadow-lg backdrop-blur-sm">
-      <button
-        type="button"
-        onClick={() => setCollapsed((v) => !v)}
-        className="flex w-full items-center justify-between border-b border-helios-line px-3 py-2 text-left"
-      >
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium uppercase tracking-widest text-helios-text">
-          <IconFilter size={12} strokeWidth={1.5} />
-          Filters
-          {anyActive ? (
-            <span className="ml-1 rounded-full bg-asu-gold px-1.5 text-[9px] font-medium text-helios-base">
-              {filters.subteamIds.size + filters.types.size}
-            </span>
-          ) : null}
-        </span>
-        <span className="text-[10px] text-helios-dim">{collapsed ? "Show" : "Hide"}</span>
-      </button>
-
-      {!collapsed ? (
-        <div className="flex flex-col gap-3 px-3 py-3">
-          <Section title="Subteams">
-            <div className="flex flex-wrap gap-1">
-              {subteams.map((s) => {
-                const active = filters.subteamIds.has(s.id);
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => toggleSubteam(s.id)}
-                    className={
-                      "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-normal transition-colors " +
-                      (active
-                        ? "border-helios-text/40 bg-helios-base text-helios-text"
-                        : "border-helios-line bg-transparent text-helios-dim hover:text-helios-text")
-                    }
-                  >
-                    <span aria-hidden className="size-2 rounded-full" style={{ backgroundColor: s.color ?? "#6B7280" }} />
-                    {s.code}
-                  </button>
-                );
-              })}
-            </div>
-          </Section>
-
-          <Section title="Types">
-            <div className="flex flex-wrap gap-1">
-              {TASK_TYPES.map((t) => {
-                const active = filters.types.has(t);
-                const isAssembly = t === "assembly";
-                return (
-                  <button
-                    key={t}
-                    type="button"
-                    onClick={() => toggleType(t)}
-                    className={
-                      "rounded-full border px-2 py-0.5 text-[11px] font-normal transition-colors " +
-                      (active
-                        ? isAssembly
-                          ? "border-asu-gold/60 bg-asu-gold/10 text-asu-gold"
-                          : "border-helios-text/40 bg-helios-base text-helios-text"
-                        : "border-helios-line bg-transparent text-helios-dim hover:text-helios-text")
-                    }
-                  >
-                    {t}
-                  </button>
-                );
-              })}
-            </div>
-          </Section>
-
-          <Section title="Mode">
-            <div className="inline-flex rounded-md border border-helios-line bg-helios-base p-0.5 text-[11px]">
-              <button
-                type="button"
-                onClick={() => onChange({ ...filters, mode: "dim" })}
-                className={
-                  "inline-flex items-center gap-1 rounded px-2 py-0.5 transition-colors " +
-                  (filters.mode === "dim"
-                    ? "bg-helios-panel text-helios-text"
-                    : "text-helios-dim hover:text-helios-text")
-                }
-              >
-                <IconEyeOff size={11} strokeWidth={1.5} />
-                Dim others
-              </button>
-              <button
-                type="button"
-                onClick={() => onChange({ ...filters, mode: "hide" })}
-                className={
-                  "inline-flex items-center gap-1 rounded px-2 py-0.5 transition-colors " +
-                  (filters.mode === "hide"
-                    ? "bg-helios-panel text-helios-text"
-                    : "text-helios-dim hover:text-helios-text")
-                }
-              >
-                <IconEye size={11} strokeWidth={1.5} />
-                Hide others
-              </button>
-            </div>
-          </Section>
-
-          {anyActive ? (
-            <button
-              type="button"
-              onClick={onClear}
-              className="self-start rounded border border-helios-line bg-transparent px-2 py-0.5 text-[11px] font-normal text-helios-dim hover:bg-helios-base hover:text-helios-text"
-            >
-              Clear filters
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <p className="text-[10px] font-medium uppercase tracking-widest text-helios-dim">{title}</p>
-      {children}
     </div>
   );
 }

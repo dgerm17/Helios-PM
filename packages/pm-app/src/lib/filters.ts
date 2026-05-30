@@ -100,7 +100,9 @@ export function applyHardFilters(tasks: ReadonlyArray<TaskRow>, filters: TaskFil
 // Returns whether a task matches the dim/hide-controlled filters (subteam + type).
 // If no such filters are active, returns true for everything.
 export function taskMatchesScopeFilters(task: TaskRow, filters: TaskFilters): boolean {
-  const teamMatch = filters.subteamIds.length === 0 || filters.subteamIds.includes(task.subteam_id);
+  const teamMatch =
+    filters.subteamIds.length === 0 ||
+    task.subteam_ids.some((id) => filters.subteamIds.includes(id));
   const typeMatch = filters.types.length === 0 || filters.types.includes(task.type);
   return teamMatch && typeMatch;
 }

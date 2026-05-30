@@ -134,7 +134,7 @@ export function TableViewClient({ teamSlug = null }: TableViewClientProps) {
   // Subsystem chips (only meaningful inside a subteam scope)
   const teamSubsystems = useMemo(() => {
     if (!currentTeam) return [];
-    return subsystems.filter((s) => s.subteam_id === currentTeam.id);
+    return subsystems.filter((s) => s.subteam_ids.includes(currentTeam.id));
   }, [subsystems, currentTeam]);
 
   const baseVisible = useMemo(() => {
@@ -143,7 +143,7 @@ export function TableViewClient({ teamSlug = null }: TableViewClientProps) {
       arr = arr.filter((t) => {
         // For owned tasks, match subsystem strictly. For external tasks,
         // always include (they bridge to the team).
-        if (t.subteam_id !== currentTeam.id) return true;
+        if (!t.subteam_ids.includes(currentTeam.id)) return true;
         return t.subsystem_id === subsystemFilter;
       });
     }

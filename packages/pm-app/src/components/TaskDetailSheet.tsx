@@ -23,9 +23,16 @@ import {
 import { useMemo } from "react";
 import { CreateTaskDialog } from "./CreateTaskDialog";
 import { TaskLookup } from "./TaskLookup";
+import { SubteamMultiSelect } from "./SubteamMultiSelect";
 import { Select, type SelectOption } from "./ui/Select";
 import { useState } from "react";
 import { usePmStore } from "../lib/pmStore";
+import {
+  useVaultFiles,
+  resolveFileStatus,
+  linkState,
+  type VaultFileIndex,
+} from "../lib/vault";
 
 const STATUS_LABEL: Record<TaskStatus, string> = {
   backlog: "Backlog",
@@ -100,6 +107,13 @@ export function TaskDetailSheet() {
   const addComment = usePmStore((s) => s.addComment);
   const currentUserId = usePmStore((s) => s.currentUserId);
 
+  const {
+    index: vaultIndex,
+    names: vaultFileNames,
+    enabled: vaultEnabled,
+    loading: vaultLoading,
+  } = useVaultFiles();
+
   const task = selectedTaskId
     ? tasks.find((t) => t.id === selectedTaskId) ?? null
     : null;
@@ -149,7 +163,9 @@ export function TaskDetailSheet() {
   );
 
   const teamSubsystems = task
-    ? subsystems.filter((s) => s.subteam_id === task.subteam_id)
+    ? subsystems.filter((s) =>
+        s.subteam_ids.some((id) => task.subteam_ids.includes(id)),
+      )
     : [];
 
   // Tasks already linked (either direction) plus self — excluded from the lookups.
@@ -284,18 +300,15 @@ export function TaskDetailSheet() {
             </Field>
           </div>
 
-          {/* Subteam + Subsystem */}
-          <div className="mb-4 grid grid-cols-2 gap-3">
-            <Field label="Subteam">
-              <Select
-                value={task.subteam_id}
-                onChange={(v) => updateTask(task.id, { subteam_id: v, subsystem_id: null })}
-                ariaLabel="Subteam"
-                options={subteams.map((s) => ({
-                  value: s.id,
-                  label: s.name,
-                  swatch: s.color ?? "#6B7280",
-                }))}
+          {/* Subteams + Subsystem */}
+          <div className="mb-4 flex flex-col gap-3">
+            <Field label="Subteams">
+              <SubteamMultiSelect
+                subteams={subteams}
+                value={task.subteam_ids}
+                onChange={(ids) =>
+                  updateTask(task.id, { subteam_ids: ids.length > 0 ? ids : task.subteam_ids })
+                }
               />
             </Field>
             <Field label="Subsystem">
@@ -363,6 +376,40 @@ export function TaskDetailSheet() {
               />
             </Field>
           </div>
+
+          {/* Vault (PDM) file link — by filename convention. Shown for part /
+              assembly / drawing tasks; resolved live against pdm.files. */}
+          {task.type === "part" || task.type === "assembly" || task.type === "drawing" ? (
+            <Section title="Vault files">
+              <datalist id="vault-file-options-detail">
+                {vaultFileNames.map((n) => (
+                  <option key={n} value={n} />
+                ))}
+              </datalist>
+              {task.type !== "drawing" ? (
+                <VaultFileField
+                  label="Part file"
+                  placeholder="e.g. front-upright.sldprt"
+                  value={task.part_file_name}
+                  onChange={(v) => updateTask(task.id, { part_file_name: v })}
+                  index={vaultIndex}
+                  enabled={vaultEnabled}
+                  loading={vaultLoading}
+                  userName={userName}
+                />
+              ) : null}
+              <VaultFileField
+                label="Drawing (pdf)"
+                placeholder="e.g. front-upright-dwg.pdf"
+                value={task.drawing_file_name}
+                onChange={(v) => updateTask(task.id, { drawing_file_name: v })}
+                index={vaultIndex}
+                enabled={vaultEnabled}
+                loading={vaultLoading}
+                userName={userName}
+              />
+            </Section>
+          ) : null}
 
           {/* Subtasks */}
           <Section
@@ -616,6 +663,65 @@ function Field({
         {label}
       </span>
       {children}
+    </label>
+  );
+}
+
+// A filename input (datalist-backed) for a Vault file link, plus a live status
+// line resolving the linked name against the Vault (pdm.files).
+function VaultFileField({
+  label,
+  placeholder,
+  value,
+  onChange,
+  index,
+  enabled,
+  loading,
+  userName,
+}: {
+  label: string;
+  placeholder: string;
+  value: string | null;
+  onChange: (v: string | null) => void;
+  index: VaultFileIndex;
+  enabled: boolean;
+  loading: boolean;
+  userName: Map<string, string>;
+}) {
+  const status = resolveFileStatus(value, index);
+  const state = linkState(value, index);
+  return (
+    <label className="flex flex-col gap-1">
+      <span className="text-[10px] font-medium uppercase tracking-widest text-helios-dim">
+        {label}
+      </span>
+      <input
+        type="text"
+        list="vault-file-options-detail"
+        value={value ?? ""}
+        onChange={(e) => onChange(e.target.value || null)}
+        placeholder={placeholder}
+        className={selectStyle}
+      />
+      <span className="text-[11px]">
+        {state === "unlinked" ? (
+          <span className="text-helios-dim">Not linked</span>
+        ) : !enabled ? (
+          <span className="text-helios-dim">Offline — resolves when connected</span>
+        ) : loading ? (
+          <span className="text-helios-dim">Checking vault…</span>
+        ) : state === "in_vault" && status ? (
+          <span className="text-emerald-300">
+            In vault
+            {status.version_num != null ? ` · v${status.version_num}` : ""}
+            {status.locked_by
+              ? ` · Locked by ${userName.get(status.locked_by) ?? "another user"}`
+              : ""}
+          </span>
+        ) : (
+          <span className="text-amber-300">Not found in vault</span>
+        )}
+      </span>
     </label>
   );
 }
